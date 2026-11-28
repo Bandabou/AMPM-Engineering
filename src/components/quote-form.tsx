@@ -216,6 +216,13 @@ export function QuoteForm() {
     // A navy panel with the About page's still glass background marks out the form.
     <div className="panel-dark relative isolate overflow-hidden rounded-lg">
       {panelBackground}
+      {/* The page title and intro open the panel, above the form and the preview alike. */}
+      <div className="mx-5 border-b border-line pt-8 pb-8 md:mx-10 md:pt-10 md:pb-10">
+        <h1 className="type-display text-[clamp(32px,3.4vw,52px)]">{quote.title}</h1>
+        <p className="mt-4 max-w-[34ch] text-[clamp(18px,1.5vw,22px)] leading-snug text-balance text-ink/85 md:mt-5">
+          {quote.intro}
+        </p>
+      </div>
       {previewing && (
         <div
           ref={previewRef}

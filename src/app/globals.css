@@ -33,6 +33,7 @@
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-brand: var(--font-manrope);
 }
 
 @utility page-shell {
@@ -131,7 +132,7 @@
   }
 }
 
-/* The homepage headline: larger than type-display, sized to the hero like the reference site. */
+/* The homepage headline: thin mono capitals, larger than type-display. */
 @utility type-hero {
   font-family: var(--font-mono);
   font-weight: 300;
@@ -202,6 +203,16 @@
 }
 
 /* Dark hero: the colour shows before the WebGL folds paint, and instead of them without WebGL. */
+/* The full-screen mobile menu: frosted glass over the page, a soft white wash with two glows in the logo blues. */
+.menu-glass {
+  background:
+    radial-gradient(70% 45% at 88% 12%, rgb(128 190 233 / 0.5), transparent 70%),
+    radial-gradient(85% 55% at 5% 100%, rgb(71 119 177 / 0.32), transparent 70%),
+    rgb(246 248 252 / 0.74);
+  -webkit-backdrop-filter: blur(28px) saturate(150%);
+  backdrop-filter: blur(28px) saturate(150%);
+}
+
 .hero-night {
   background: radial-gradient(120% 90% at 70% 30%, #6096c9 0%, #4777b1 55%, #285092 100%);
 }

@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import Link from "next/link";
-import { hero, quoteCta, servicesCta } from "@/content/home";
+import { aboutCta, hero, servicesCta } from "@/content/home";
 import { RollText } from "./button-motion";
 import { GlassFold } from "./glass-fold";
 
@@ -20,7 +20,7 @@ type HeroLogoVariant = "watermark" | "full" | "hidden";
 const HERO_LOGO_VARIANT: HeroLogoVariant = "watermark";
 // ────────────────────────────────────────────────────────────────────────────
 
-// Logo box per variant. The buttons share the same box, so they stay centred under the logo.
+// Logo box per variant. The buttons share the same box, so their right edge lines up with the logo's.
 const LOGO_BOX = {
   watermark: { size: "lg:w-[22.5%] lg:max-w-[390px]", look: "opacity-55" },
   full: { size: "lg:w-[30%] lg:max-w-[520px]", look: "" },
@@ -31,11 +31,14 @@ export function Hero() {
   const logo = LOGO_BOX[HERO_LOGO_VARIANT];
   const mobileText = hero.subheadingLines.join(" ");
   const lastSpace = mobileText.lastIndexOf(" ") + 1;
-  const [mobileLead, mobileLast] = [mobileText.slice(0, lastSpace), mobileText.slice(lastSpace)];
+  const [mobileLead, mobileLast] = [
+    mobileText.slice(0, lastSpace),
+    mobileText.slice(lastSpace),
+  ];
 
   return (
     <section aria-label="Introduction" className="page-frame pt-2 md:pt-3">
-      <div className="hero-night relative isolate flex min-h-[max(640px,calc(100svh-16px))] flex-col overflow-hidden rounded-lg text-bg md:min-h-[max(680px,calc(100svh-24px))]">
+      <div className="hero-night relative isolate flex [--eyebrow-logo:url(/ampm-logo-white.svg)] min-h-[max(640px,calc(100svh-16px))] flex-col overflow-hidden rounded-lg text-bg md:min-h-[max(680px,calc(100svh-24px))]">
         <GlassFold
           color1="#80BEE9"
           color2="#3F6FAE"
@@ -61,7 +64,14 @@ export function Hero() {
           >
             <defs>
               {/* The logo file's own gradient. */}
-              <linearGradient id="hero-logo-gradient" x1="0" y1="123.57" x2="322.16" y2="123.57" gradientUnits="userSpaceOnUse">
+              <linearGradient
+                id="hero-logo-gradient"
+                x1="0"
+                y1="123.57"
+                x2="322.16"
+                y2="123.57"
+                gradientUnits="userSpaceOnUse"
+              >
                 <stop offset="0" stopColor="#21478b" />
                 <stop offset=".04" stopColor="#285092" />
                 <stop offset=".25" stopColor="#4777b1" />
@@ -80,36 +90,47 @@ export function Hero() {
 
         {/* Headline at the top under the navbar; subheading and quote button share the bottom edge. */}
         {/* The inset lines the text up with the logo in the header. */}
-        <div className="flex flex-1 flex-col justify-between gap-16 px-8 pt-36 pb-8 md:px-9 md:pt-40 md:pb-9">
-          {/* Phones get three shorter lines at a larger size (sized to fit "TO FINISHED" across the width);
+        <div className="flex flex-1 flex-col justify-between gap-16 px-8 pt-[116px] pb-8 md:px-9 md:pt-[120px] md:pb-9">
+          <div>
+            {/* The motto: a quiet label above the headline, rising with it. */}
+            <div className="overflow-hidden pb-[0.15em]">
+              <p className="type-eyebrow rise whitespace-nowrap text-bg/85 max-sm:text-[clamp(8.5px,2.85vw,11.5px)] max-sm:tracking-[0.05em]">{hero.motto}</p>
+            </div>
+            {/* Phones get three shorter lines at a larger size (sized to fit "TO FINISHED" across the width);
               from sm up, the two-line version. Only one set is ever displayed. */}
-          <h1 className="type-hero max-w-[16ch] max-sm:text-[clamp(36px,calc(15.4vw-12px),60px)]">
-            {[
-              { lines: hero.headlineLinesPhone, show: "block sm:hidden" },
-              { lines: hero.headlineLines, show: "hidden sm:block" },
-            ].map(({ lines, show }) => (
-              <span key={show} className={show}>
-                {lines.map((line, lineIndex) => (
-                  <Fragment key={line}>
-                    <span className="block overflow-hidden pb-[0.06em]">
-                      <span className="rise block" style={{ animationDelay: `${0.08 * lineIndex}s` }}>
-                        {line}
-                      </span>
-                    </span>{" "}
-                  </Fragment>
-                ))}
-              </span>
-            ))}
-          </h1>
+            <h1 className="type-hero mt-5 max-w-[16ch] md:mt-7 max-sm:text-[clamp(36px,calc(15.4vw-12px),60px)]">
+              {[
+                { lines: hero.headlineLinesPhone, show: "block sm:hidden" },
+                { lines: hero.headlineLines, show: "hidden sm:block" },
+              ].map(({ lines, show }) => (
+                <span key={show} className={show}>
+                  {lines.map((line, lineIndex) => (
+                    <Fragment key={line}>
+                      <span className="block overflow-hidden pb-[0.06em]">
+                        <span
+                          className="rise block"
+                          style={{ animationDelay: `${0.08 * lineIndex}s` }}
+                        >
+                          {line}
+                        </span>
+                      </span>{" "}
+                    </Fragment>
+                  ))}
+                </span>
+              ))}
+            </h1>
+          </div>
 
           <div className="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
             {/* Rises line by line straight after the headline, with the same masked motion. */}
             <p className="text-[clamp(20px,1.9vw,28px)] leading-[1.25] tracking-[-0.01em] text-bg/90">
-              {/* Below md: one paragraph that wraps naturally. From md: the break is forced after "design,". */}
-              <span className="block overflow-hidden pb-[0.08em] md:hidden">
+              {/* Below lg: one paragraph that wraps naturally into even lines. From lg: the break is forced between the two lines. */}
+              <span className="block overflow-hidden pb-[0.08em] lg:hidden">
                 <span
-                  className="rise block"
-                  style={{ animationDelay: `${0.08 * hero.headlineLines.length}s` }}
+                  className="rise block text-balance"
+                  style={{
+                    animationDelay: `${0.08 * hero.headlineLines.length}s`,
+                  }}
                 >
                   {mobileLead}
                   {/* Keeps "in-house." whole: browsers may otherwise break at its hyphen. */}
@@ -118,10 +139,12 @@ export function Hero() {
               </span>
               {hero.subheadingLines.map((line, lineIndex) => (
                 <Fragment key={line}>
-                  <span className="hidden overflow-hidden pb-[0.08em] md:block">
+                  <span className="hidden overflow-hidden pb-[0.08em] lg:block">
                     <span
                       className="rise block"
-                      style={{ animationDelay: `${0.08 * (hero.headlineLines.length + lineIndex)}s` }}
+                      style={{
+                        animationDelay: `${0.08 * (hero.headlineLines.length + lineIndex)}s`,
+                      }}
                     >
                       {line}
                     </span>
@@ -131,11 +154,13 @@ export function Hero() {
             </p>
 
             {/* The buttons fade in together with the logo. */}
-            {/* Large screens: centred under the logo, in a box with its exact width and right edge.
+            {/* Large screens: in a box with the logo's exact width and right edge, so the buttons end where the logo ends.
                 With the logo hidden they stay in the bottom-right corner of the row. */}
             <div
-              className={`flex flex-wrap items-center gap-2 ${
-                logo ? `lg:absolute lg:right-[3.5%] lg:bottom-9 lg:flex-nowrap lg:justify-center lg:*:flex-none lg:*:whitespace-nowrap ${logo.size}` : ""
+              className={`flex flex-wrap items-center gap-2 md:shrink-0 md:flex-nowrap ${
+                logo
+                  ? `lg:absolute lg:right-[3.5%] lg:bottom-9 lg:flex-nowrap lg:justify-end lg:*:flex-none lg:*:whitespace-nowrap ${logo.size}`
+                  : ""
               }`}
             >
               <a
@@ -146,12 +171,12 @@ export function Hero() {
                 <RollText>{servicesCta.label}</RollText>
               </a>
               <Link
-                href={quoteCta.href}
+                href={aboutCta.href}
                 style={{ animationDelay: "0.5s" }}
                 className="appear group inline-flex transition-[scale] duration-500 ease-brand active:scale-[0.98] focus-visible:outline-accent-light"
               >
                 <span className="inline-flex h-12 items-center rounded-[8px] bg-bg px-6 text-ink shadow-[0_8px_24px_-12px_rgb(140_185_226/0.6)] transition-shadow duration-500 ease-brand group-hover:shadow-[0_10px_32px_-10px_rgb(140_185_226/0.9)]">
-                  <RollText>{quoteCta.label}</RollText>
+                  <RollText>{aboutCta.label}</RollText>
                 </span>
               </Link>
             </div>

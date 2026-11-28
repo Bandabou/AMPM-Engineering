@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
-import Image from "next/image";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X } from "lucide-react";
-import { navLinks, quoteCta } from "@/content/home";
+import { Menu } from "lucide-react";
+import { contactCta, navLinks } from "@/content/home";
 import { RollText } from "./button-motion";
+import { MobileMenu } from "./mobile-menu";
+import { Wordmark, wordmarkText } from "./wordmark";
 
 // Past this much scroll the bar narrows to 1040px in one animation; narrower screens never shrink it.
 const COMPACT_AFTER = 100;
@@ -17,6 +18,8 @@ export function SiteHeader() {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   const pathname = usePathname();
   const inPage = SCROLLS_WITH_PAGE.includes(pathname);
   // A bar that scrolls away never narrows: it is only seen at the top.
@@ -49,16 +52,16 @@ export function SiteHeader() {
         style={{ animationDelay: "0.9s" }}
         className={`appear-bar pointer-events-auto mx-auto rounded-md backdrop-blur-xl transition-[max-width,background-color] duration-500 ease-brand ${
           compact ? "max-w-[1040px]" : "max-w-full"
-        } ${compact || menuOpen ? "bg-surface/97" : "bg-surface/60"}`}
+        } ${compact ? "bg-surface/97" : "bg-surface/60"}`}
       >
         <div className="flex h-16 items-center justify-between gap-6 pr-2 pl-5">
           <Link
             href="/"
             style={{ animationDelay: "1.1s" }}
-            className="appear flex items-center gap-2.5 font-mono text-[clamp(14px,4.4vw,18px)] tracking-[-0.02em] whitespace-nowrap uppercase md:text-[20px]"
+            aria-label="AMPM Engineering, home"
+            className={`appear ${wordmarkText}`}
           >
-            <Image src="/ampm-logo.svg" alt="" width={44} height={34} unoptimized loading="eager" className="h-7 w-auto flex-none md:h-[34px]" />
-            AMPM Engineering
+            <Wordmark gradientId="nav-logo-gradient" />
           </Link>
 
           <nav aria-label="Primary" className="hidden items-center gap-8 lg:flex">
@@ -75,54 +78,35 @@ export function SiteHeader() {
           </nav>
 
           <div className="flex items-center gap-2">
-            {/* A solid pill in the logo's gradient, with the hero quote button's label roll. */}
+            {/* A pill in the logo gradient, with the hero buttons' label roll. */}
             <Link
-              href={quoteCta.href}
+              href={contactCta.href}
               style={{ animationDelay: "1.4s" }}
               className="appear group hidden items-center transition-[scale] duration-500 ease-brand active:scale-[0.98] sm:inline-flex"
             >
               <span className="inline-flex h-11 items-center rounded-full bg-[linear-gradient(90deg,var(--color-brand-deep),var(--color-brand))] px-6 text-bg">
-                <RollText>{quoteCta.label}</RollText>
+                <RollText>{contactCta.label}</RollText>
               </span>
             </Link>
             <button
+              ref={menuButton}
               type="button"
               aria-expanded={menuOpen}
               aria-controls={menuId}
-              aria-label={menuOpen ? "Close menu" : "Open menu"}
-              onClick={() => setMenuOpen((open) => !open)}
+              aria-label="Open menu"
+              onClick={() => setMenuOpen(true)}
               style={{ animationDelay: "1.4s" }}
-              className="appear grid size-11 place-items-center rounded-[8px] transition-colors duration-300 hover:bg-surface-2 lg:hidden"
+              className="appear grid size-11 place-items-center rounded-full transition-colors duration-300 hover:bg-surface-2 lg:hidden"
             >
-              {menuOpen ? <X size={20} strokeWidth={1.5} /> : <Menu size={20} strokeWidth={1.5} />}
+              <Menu size={20} strokeWidth={1.5} />
             </button>
           </div>
         </div>
 
-        <div
-          id={menuId}
-          inert={!menuOpen}
-          className={`grid transition-[grid-template-rows] duration-500 ease-brand lg:hidden ${
-            menuOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-          }`}
-        >
-          <nav aria-label="Mobile" className="overflow-hidden">
-            <ul className="flex flex-col px-5 pt-2 pb-4">
-              {[...navLinks, quoteCta].map((link) => (
-                <li key={link.label} className="border-t border-line">
-                  <Link
-                    href={link.href}
-                    onClick={() => setMenuOpen(false)}
-                    className="flex h-12 items-center text-[17px] text-ink/85"
-                  >
-                    {link.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </div>
       </div>
+
+      {/* Outside the bar: the bar's backdrop blur would otherwise trap this fixed overlay inside it. */}
+      <MobileMenu id={menuId} open={menuOpen} onClose={closeMenu} returnFocusTo={menuButton} />
     </header>
   );
 }

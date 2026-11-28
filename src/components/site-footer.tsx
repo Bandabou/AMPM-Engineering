@@ -2,8 +2,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowUp } from "lucide-react";
 import { brandName, navLinks, processStages, quoteCta } from "@/content/home";
+import { contact } from "@/content/contact";
 import { quote } from "@/content/quote";
 import { ArrowSwap, RollText } from "./button-motion";
+import { CopyEmail } from "./copy-email";
 import { CurrentYear } from "./current-year";
 import { GlassFold } from "./glass-fold";
 import { STILL_BLUE } from "./glass-presets";
@@ -27,7 +29,7 @@ export function SiteFooter() {
         <GlassFold {...STILL_BLUE} offset={[1.45, 1.1]} className="absolute inset-0 -z-10" />
 
         <div className="grid gap-14 lg:grid-cols-12 lg:gap-8">
-          <div className="lg:col-span-7">
+          <div className="lg:col-span-6">
             <h2 className="type-statement max-w-[22ch] text-balance">{quote.intro}</h2>
             <Link
               href={quoteCta.href}
@@ -42,7 +44,7 @@ export function SiteFooter() {
             </Link>
           </div>
 
-          <nav aria-label="Footer" className="grid grid-cols-2 gap-8 lg:col-span-5 lg:pt-2">
+          <nav aria-label="Footer" className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 lg:col-span-6 lg:pt-2">
             <div>
               <h3 className="font-mono text-[12px] tracking-[0.08em] text-ink/55 uppercase">Pages</h3>
               <ul className="mt-5 flex flex-col items-start gap-3">
@@ -65,6 +67,33 @@ export function SiteFooter() {
                     </Link>
                   </li>
                 ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="font-mono text-[12px] tracking-[0.08em] text-ink/55 uppercase">Contact</h3>
+              <ul className="mt-5 flex flex-col items-start gap-3 text-[15px] text-ink/80">
+                <li>
+                  <CopyEmail email={contact.email} className="[--color-accent-light:var(--color-accent-pale)] [--color-accent:#ffffff]" />
+                </li>
+                <li>
+                  <a href={contact.phone.href} className={footerLink}>
+                    {contact.phone.display}
+                  </a>
+                </li>
+                <li className="leading-snug">
+                  {contact.address.map((line) => (
+                    <span key={line} className="block">
+                      {line}
+                    </span>
+                  ))}
+                </li>
+                {contact.linkedin.href && (
+                  <li>
+                    <a href={contact.linkedin.href} className={footerLink}>
+                      LinkedIn →
+                    </a>
+                  </li>
+                )}
               </ul>
             </div>
           </nav>
