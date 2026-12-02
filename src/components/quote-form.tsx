@@ -18,7 +18,10 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { upload } from "@vercel/blob/client";
+import { contact } from "@/content/contact";
 import { quote } from "@/content/quote";
+import { quoteFilePath } from "@/lib/quote-files";
 import { GlassFold } from "./glass-fold";
 import { STILL_BLUE } from "./glass-presets";
 
@@ -134,6 +137,7 @@ export function QuoteForm() {
     need: `${uid}-need`,
     upload: `${uid}-upload`,
     nda: `${uid}-nda`,
+    software: `${uid}-software`,
     quantity: `${uid}-quantity`,
     material: `${uid}-material`,
     details: `${uid}-details`,
@@ -147,12 +151,24 @@ export function QuoteForm() {
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
-  const [previewing, setPreviewing] = useState(false);
-  const previewRef = useRef<HTMLDivElement>(null);
+  // Upload progress per file, 0 to 100, while the files go to secure storage on submit.
+  const [progress, setProgress] = useState<Record<string, number>>({});
+  const [uploading, setUploading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  // Set once the request is sent: shows the thank-you message, addressed by first name.
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const thanksRef = useRef<HTMLDivElement>(null);
+  // When the form was opened: the server drops submissions made faster than a person could fill it in.
+  const openedAt = useRef(0);
 
   useEffect(() => {
-    if (previewing) previewRef.current?.focus();
-  }, [previewing]);
+    openedAt.current = Date.now();
+  }, []);
+
+  useEffect(() => {
+    if (sentTo) thanksRef.current?.focus();
+  }, [sentTo]);
 
   const addFiles = (incoming: File[]) => {
     const rejected: string[] = [];
@@ -190,7 +206,33 @@ export function QuoteForm() {
     addFiles(Array.from(event.dataTransfer.files));
   };
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const fileKey = (file: File) => `${file.name}-${file.size}`;
+  // Overall progress for the button, weighted by file size.
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0) || 1;
+  const overallProgress = Math.round(
+    files.reduce((sum, file) => sum + (progress[fileKey(file)] ?? 0) * file.size, 0) / totalBytes,
+  );
+
+  // Uploads every file straight to the private Blob store (not through this site's server),
+  // in its own folder per request. Large files go in parts, which is faster and retries failed parts.
+  const uploadFiles = async () => {
+    const requestId = crypto.randomUUID();
+    setProgress(Object.fromEntries(files.map((file) => [fileKey(file), 0])));
+    return Promise.all(
+      files.map(async (file) => {
+        const blob = await upload(quoteFilePath(requestId, file.name), file, {
+          access: "private",
+          handleUploadUrl: "/api/quote/upload",
+          multipart: file.size > 8 * 1024 * 1024,
+          onUploadProgress: ({ percentage }) =>
+            setProgress((current) => ({ ...current, [fileKey(file)]: percentage })),
+        });
+        return { name: file.name, size: file.size, pathname: blob.pathname };
+      }),
+    );
+  };
+
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     const name = form.elements.namedItem("name") as HTMLInputElement;
@@ -207,8 +249,62 @@ export function QuoteForm() {
     if (nextErrors.name) name.focus();
     else if (nextErrors.email) email.focus();
     else {
-      // NOT CONNECTED: send new FormData(form) and `files` to the back-end here.
-      setPreviewing(true);
+      setSubmitError(null);
+      const fail = (message: string) => {
+        setSubmitError(message);
+        setUploading(false);
+        setSending(false);
+      };
+
+      let stored: { name: string; size: number; pathname: string }[] = [];
+      if (files.length > 0) {
+        setUploading(true);
+        try {
+          stored = await uploadFiles();
+        } catch {
+          return fail(
+            `Your files couldn't be uploaded. Please check your connection and try again, or email them to ${contact.email}.`,
+          );
+        }
+        setUploading(false);
+      }
+
+      setSending(true);
+      const field = (fieldName: string) =>
+        (form.elements.namedItem(fieldName) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null)?.value ?? "";
+      try {
+        const response = await fetch("/api/quote/submit", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            need: field("need"),
+            quantity: field("quantity"),
+            material: field("material"),
+            software: field("software"),
+            details: field("details"),
+            nda: (form.elements.namedItem("nda") as HTMLInputElement).checked,
+            name: field("name"),
+            email: field("email"),
+            company: field("company"),
+            phone: field("phone"),
+            files: stored,
+            website: field("website"),
+            elapsedMs: Date.now() - openedAt.current,
+          }),
+        });
+        if (!response.ok) {
+          const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+          return fail(`${error ?? "Your request couldn't be sent."} If it keeps happening, email us at ${contact.email}.`);
+        }
+      } catch {
+        return fail(`Your request couldn't be sent. Please check your connection and try again, or email us at ${contact.email}.`);
+      }
+
+      setSending(false);
+      setSentTo(name.value.trim().split(/\s+/)[0]);
+      form.reset();
+      setFiles([]);
+      setProgress({});
     }
   };
 
@@ -223,37 +319,42 @@ export function QuoteForm() {
           {quote.intro}
         </p>
       </div>
-      {previewing && (
+      {sentTo && (
         <div
-          ref={previewRef}
+          ref={thanksRef}
           tabIndex={-1}
           role="status"
           className="flex flex-col items-start gap-4 p-6 outline-none md:p-10"
         >
-          <p className="type-eyebrow">Design preview</p>
-          <h2 className="type-statement max-w-[24ch] text-balance">
-            This form isn&apos;t connected yet, so nothing was sent.
-          </h2>
-          <p className="text-[15px] leading-snug text-ink/70">
-            Once it&apos;s live, the confirmation message will appear here.
+          <p className="type-eyebrow">Request received</p>
+          <h2 className="type-statement max-w-[24ch] text-balance">Thank you, {sentTo}. Your request is with our engineers.</h2>
+          <p className="max-w-[46ch] text-[15px] leading-snug text-ink/75">
+            We&apos;ll review it and get back to you within one working day. Something to add in the meantime?
+            Email us at {contact.email}.
           </p>
           <button
             type="button"
-            onClick={() => setPreviewing(false)}
+            onClick={() => setSentTo(null)}
             className="mt-2 inline-flex h-12 items-center rounded-[8px] bg-ink px-6 text-[15px] text-navy transition-opacity duration-300 hover:opacity-85"
           >
-            Back to the form
+            Send another request
           </button>
         </div>
       )}
 
-      {/* Hidden rather than removed, so going back keeps what was typed. */}
       <form
         onSubmit={onSubmit}
         noValidate
-        hidden={previewing}
+        hidden={Boolean(sentTo)}
         className="p-5 md:p-10"
       >
+        {/* Spam trap: hidden from people and screen readers; only bots fill it in. */}
+        <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+          <label>
+            Website
+            <input type="text" name="website" tabIndex={-1} autoComplete="off" />
+          </label>
+        </div>
         <FormSection number={1} title={quote.need.heading}>
           <Field
             label={<span className="sr-only">{quote.need.heading}</span>}
@@ -301,6 +402,7 @@ export function QuoteForm() {
                 .map((extension) => `.${extension}`)
                 .join(",")}
               onChange={onFileInput}
+              disabled={uploading || sending}
               className="sr-only"
             />
             <Upload size={24} strokeWidth={1.25} aria-hidden="true" />
@@ -332,9 +434,17 @@ export function QuoteForm() {
             <ul aria-label="Selected files" className="flex flex-col gap-2">
               {files.map((file) => (
                 <li
-                  key={`${file.name}-${file.size}`}
-                  className="flex items-center gap-3 rounded-[12px] bg-ink/8 py-1 pr-1 pl-4"
+                  key={fileKey(file)}
+                  className="relative isolate flex items-center gap-3 overflow-hidden rounded-[12px] bg-ink/8 py-1 pr-1 pl-4"
                 >
+                  {uploading && (
+                    // Fills the row from left to right as the file uploads.
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-y-0 left-0 -z-10 bg-ink/12 transition-[width] duration-300"
+                      style={{ width: `${progress[fileKey(file)] ?? 0}%` }}
+                    />
+                  )}
                   <FileText
                     size={18}
                     strokeWidth={1.25}
@@ -344,18 +454,19 @@ export function QuoteForm() {
                   <span className="min-w-0 flex-1 truncate text-[15px]">
                     {file.name}
                   </span>
-                  <span className="flex-none font-mono text-[13px] text-muted">
-                    {formatSize(file.size)}
+                  <span className="flex-none font-mono text-[13px] text-muted tabular-nums">
+                    {uploading ? `${Math.round(progress[fileKey(file)] ?? 0)}%` : formatSize(file.size)}
                   </span>
                   <button
                     type="button"
+                    disabled={uploading || sending}
                     aria-label={`Remove ${file.name}`}
                     onClick={() =>
                       setFiles((current) =>
                         current.filter((other) => other !== file),
                       )
                     }
-                    className="grid size-11 flex-none place-items-center rounded-[8px] transition-colors duration-300 hover:bg-ink/10"
+                    className="grid size-11 flex-none place-items-center rounded-[8px] transition-colors duration-300 hover:bg-ink/10 disabled:opacity-40"
                   >
                     <X size={16} strokeWidth={1.5} />
                   </button>
@@ -363,6 +474,15 @@ export function QuoteForm() {
               ))}
             </ul>
           )}
+
+          <Field label={<>{quote.files.softwareLabel}{optionalTag}</>} htmlFor={ids.software}>
+            <Select id={ids.software} name="software">
+              <option value="">{quote.files.softwarePlaceholder}</option>
+              {quote.files.software.map((program) => (
+                <option key={program}>{program}</option>
+              ))}
+            </Select>
+          </Field>
 
           <label
             htmlFor={ids.nda}
@@ -393,8 +513,9 @@ export function QuoteForm() {
             </Field>
             <Field label="Material" htmlFor={ids.material}>
               <Select id={ids.material} name="material">
-                {quote.project.materials.map((material, index) => (
-                  <option key={material} value={index === 0 ? "" : material}>
+                {/* "Not sure — advise me" is a real answer (please advise), so it's sent like the others. */}
+                {quote.project.materials.map((material) => (
+                  <option key={material} value={material}>
                     {material}
                   </option>
                 ))}
@@ -490,15 +611,22 @@ export function QuoteForm() {
         <div className="flex flex-col items-start gap-5 border-t border-line pt-8">
           <button
             type="submit"
-            className="group inline-flex h-12 items-center gap-2 rounded-[8px] bg-ink pr-4 pl-6 text-[15px] text-navy transition-opacity duration-300 hover:opacity-85"
+            disabled={uploading || sending}
+            className="group inline-flex h-12 items-center gap-2 rounded-[8px] bg-ink pr-4 pl-6 text-[15px] text-navy transition-opacity duration-300 hover:opacity-85 disabled:cursor-wait disabled:opacity-70"
           >
-            {quote.submit}
+            {uploading ? `Uploading files… ${overallProgress}%` : sending ? "Sending…" : quote.submit}
             <ArrowRight
               size={18}
               strokeWidth={1.5}
               className="transition-transform duration-500 ease-brand group-hover:translate-x-1"
             />
           </button>
+          {submitError && (
+            <p role="alert" className="flex items-start gap-2 text-[14px]">
+              <CircleAlert size={16} strokeWidth={1.5} className="mt-0.5 flex-none text-accent" aria-hidden="true" />
+              <span>{submitError}</span>
+            </p>
+          )}
           <div className="flex flex-col gap-1 text-[14px] leading-snug text-ink/70">
             {quote.notes.map((note) => (
               <p key={note}>{note}</p>
