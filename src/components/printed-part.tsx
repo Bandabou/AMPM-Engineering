@@ -186,6 +186,10 @@ export type Body = {
   smooth?: boolean;
   /** Drawn just before this body, so later bodies cover it: marks on a surface, cast shadows. */
   before?: ReactNode;
+  /** Fades the whole body as one, for a ghosted "before" state. */
+  opacity?: number;
+  /** Shading steps from bottom to top (default 8). Curved, smooth parts need more, or the steps read as bands. */
+  shadeBands?: number;
 };
 
 export function LayerScene({
@@ -236,11 +240,10 @@ export function LayerScene({
   const minY = Math.min(...corners.map(([, y]) => y)) - PADDING;
   const maxY = Math.max(...corners.map(([, y]) => y)) + PADDING;
 
-  // The contact shadow falls from the widest slice resting on the ground.
-  const widest = resolved
+  // Each body resting on the ground casts a contact shadow from its widest slice.
+  const shadows = resolved
     .filter(({ body }) => !body.z)
-    .flatMap(({ layers }) => layers.map((layer) => layer.loops[0]))
-    .sort((a, b) => spread(b) - spread(a))[0];
+    .map(({ layers }) => layers.map((layer) => layer.loops[0]).sort((a, b) => spread(b) - spread(a))[0]);
 
   return (
     <svg
@@ -256,9 +259,9 @@ export function LayerScene({
           const tint = TONES[body.tone].tint;
           return (
             <Fragment key={bodyIndex}>
-              {Array.from({ length: DEPTH_BANDS }, (_, band) => {
+              {Array.from({ length: body.shadeBands ?? DEPTH_BANDS }, (_, band) => {
                 // Lower layers sit darker, which grounds the part and deepens its holes.
-                const light = 0.8 + 0.2 * (band / (DEPTH_BANDS - 1));
+                const light = 0.8 + 0.2 * (band / ((body.shadeBands ?? DEPTH_BANDS) - 1));
                 return (
                   <linearGradient
                     key={band}
@@ -299,20 +302,21 @@ export function LayerScene({
         </filter>
       </defs>
 
-      {widest && (
-        <>
+      {shadows.map((widest, index) => (
+        <Fragment key={index}>
           <path d={toPath([widest])} transform="translate(0 20)" filter={`url(#${uid}-soft)`} opacity="0.2" />
           <path d={toPath([widest])} transform="translate(0 5)" filter={`url(#${uid}-tight)`} opacity="0.3" />
-        </>
-      )}
+        </Fragment>
+      ))}
 
       {resolved.map(({ body, bodyIndex, total, placed }) => (
-        <Fragment key={bodyIndex}>
+        <g key={bodyIndex} opacity={body.opacity}>
           {body.before}
           {placed.flatMap(({ layer, layerIndex, from }) =>
           Array.from({ length: layer.count }, (_, i) => {
             const height = from - (body.z ?? 0) + i;
-            const band = Math.min(DEPTH_BANDS - 1, Math.floor((height / total) * DEPTH_BANDS));
+            const bands = body.shadeBands ?? DEPTH_BANDS;
+            const band = Math.min(bands - 1, Math.floor((height / total) * bands));
             const isExposedTop = i === layer.count - 1 && !layer.hiddenTop;
             const fill = isExposedTop ? `url(#${uid}-top-${bodyIndex})` : `url(#${uid}-side-${bodyIndex}-${band})`;
             return (
@@ -329,7 +333,7 @@ export function LayerScene({
             );
           }),
           )}
-        </Fragment>
+        </g>
       ))}
 
       {children}

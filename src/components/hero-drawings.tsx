@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import {
   LAYER_HEIGHT,
   LayerScene,
@@ -15,7 +15,10 @@ import {
 } from "./printed-part";
 
 // PLACEHOLDER IMAGERY: the five service steps on the homepage, from first idea to finished part.
-// From step 02 on it is the same gear throughout: designed, sliced, printed, then painted and assembled.
+//   01 a 20-tooth gear arrives as the customer's sketch;  02 it is designed and its mesh repaired;
+//   03 a bracket that would need supports standing up is rotated onto its back, where it prints without them;
+//   04 the gear is printed, alongside a small pinion;
+//   05 a separate, simpler part shows finishing: a raw printed dome being sanded, next to the same dome painted.
 // Dimension figures and settings are illustrative, not the spec of a real AMPM part.
 
 type DrawingProps = { label: string; className?: string };
@@ -43,7 +46,7 @@ function ConsultDrawing({ label, className }: DrawingProps) {
 
   const sketchAt: Point = [-175, -20];
   const shift = (loop: Loop): Loop => loop.map(([x, y]) => [x + sketchAt[0], y + sketchAt[1]] as const);
-  const sketch = [shift(gearOutline(14, 136, 168)), shift(circle(46, 0, 0, 40))];
+  const sketch = [shift(gearOutline(20, 145, 168)), shift(circle(46, 0, 0, 40))];
   const rows = [-190, -40, 110];
 
   const lensLayers = 5;
@@ -282,96 +285,265 @@ function DesignDrawing({ label, className }: DrawingProps) {
   );
 }
 
-// A mounting bracket: a base flange, an upright wall at the back and a shelf reaching forward from its top.
-// The shelf overhangs, so it can't print in mid-air: that is what supports are for.
-const FLANGE_LAYERS = 8;
-const WALL_LAYERS = 44;
-const SHELF_LAYERS = 8;
-const SHELF_CENTRE: Point = [0, -90];
+// A mounting bracket: a base flange, an upright wall at the back and a shelf reaching forward from its top,
+// with one hole in the shelf. Shown twice in step 03, at the same size: standing as designed, then on its back.
+// Plan sizes are in drawing units; heights in layers (LAYER_HEIGHT units each).
+const BRACKET = {
+  width: 372,
+  depth: 264, // the flange, front to back
+  wall: 32, // the back wall's thickness
+  flangeLayers: 10,
+  wallLayers: 24, // above the flange
+  shelfLayers: 10,
+  shelf: { width: 204, depth: 156, centre: [0, -54] as Point },
+  holeRadius: 17,
+};
 
-function bracketBodies(tone: "graphite" | "blue", z: number, smooth: boolean): { lower: Body[]; shelf: Body } {
-  const wallTop = z + FLANGE_LAYERS + WALL_LAYERS;
-  return {
-    lower: [
-      { layers: [{ loops: [roundedRect(620, 440, 22)], count: FLANGE_LAYERS }], tone, z, smooth },
-      { layers: [{ loops: [roundedRect(620, 50, 6, 0, -195)], count: WALL_LAYERS }], tone, z: z + FLANGE_LAYERS, smooth },
-    ],
-    shelf: {
-      layers: [{ loops: [roundedRect(340, 260, 10, ...SHELF_CENTRE), circle(28, ...SHELF_CENTRE, 32)], count: SHELF_LAYERS }],
+function uprightBracket(at: Point, z: number, opacity: number): Body[] {
+  const { width, depth, wall, flangeLayers, wallLayers, shelfLayers, shelf, holeRadius } = BRACKET;
+  const tone = "graphite";
+  return [
+    { layers: [{ loops: [roundedRect(width, depth, 14)], count: flangeLayers }], tone, at, z, opacity },
+    {
+      layers: [{ loops: [roundedRect(width, wall, 4, 0, -depth / 2 + wall / 2)], count: wallLayers }],
       tone,
-      z: wallTop - SHELF_LAYERS,
-      smooth,
+      at,
+      z: z + flangeLayers,
+      opacity,
     },
+    {
+      layers: [
+        {
+          loops: [
+            roundedRect(shelf.width, shelf.depth, 6, ...shelf.centre),
+            circle(holeRadius, ...shelf.centre, 32),
+          ],
+          count: shelfLayers,
+        },
+      ],
+      tone,
+      at,
+      z: z + flangeLayers + wallLayers - shelfLayers,
+      opacity,
+    },
+  ];
+}
+
+const box = (x0: number, x1: number, y0: number, y1: number): Loop => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+];
+
+// The same bracket turned 90° onto its back wall. Its height as designed becomes its depth on the plate, and its
+// depth becomes its height: flange and shelf now stand up as walls, so nothing hangs in mid-air.
+const LYING = (() => {
+  const { depth, wall, flangeLayers, wallLayers, shelf } = BRACKET;
+  const halfDepth = ((flangeLayers + wallLayers) * LAYER_HEIGHT) / 2;
+  const shelfFront = shelf.centre[1] + shelf.depth / 2;
+  return {
+    halfDepth,
+    thickness: flangeLayers * LAYER_HEIGHT, // flange and shelf, now upright fins (equal thickness)
+    slabLayers: Math.round(wall / LAYER_HEIGHT), // the back wall, now lying flat
+    flangeLayers: depth / LAYER_HEIGHT, // the flange's depth, now its height
+    shelfLayers: (shelfFront + depth / 2) / LAYER_HEIGHT, // the shelf's depth, now its height
+    holeHeight: shelf.centre[1] + depth / 2, // the shelf hole now runs sideways through the shelf fin
+    // The cut-away at the top right of the tall flange fin, where the infill shows.
+    cut: { x: BRACKET.width / 2 - 80, layer: depth / LAYER_HEIGHT - 15 },
   };
+})();
+
+function lyingBracket(at: Point, z: number, beforeShelf: ReactNode): Body[] {
+  const { halfDepth: d, thickness: t, slabLayers, cut } = LYING;
+  const half = BRACKET.width / 2;
+  const shelfHalf = BRACKET.shelf.width / 2;
+  const tone = "graphite";
+
+  // The shelf fin, a layer at a time where the hole cuts through it.
+  const shelfFin: Layer[] = [];
+  for (let i = slabLayers; i < LYING.shelfLayers; i++) {
+    const middle = (i + 0.5) * LAYER_HEIGHT;
+    const r = BRACKET.holeRadius;
+    const gap = Math.sqrt(Math.max(0, r * r - (middle - LYING.holeHeight) ** 2));
+    const loops = gap > 0 ? [box(-shelfHalf, -gap, d - t, d), box(gap, shelfHalf, d - t, d)] : [box(-shelfHalf, shelfHalf, d - t, d)];
+    const previous = shelfFin.at(-1);
+    if (previous && previous.loops.length === loops.length && JSON.stringify(previous.loops) === JSON.stringify(loops)) {
+      previous.count++;
+    } else shelfFin.push({ loops, count: 1, hiddenTop: true });
+  }
+  shelfFin[shelfFin.length - 1].hiddenTop = false;
+
+  return [
+    { layers: [{ loops: [box(-half, half, -d, d)], count: slabLayers }], tone, at, z },
+    {
+      layers: [
+        // hiddenTop: the floor of the cut-away is drawn over, with the infill showing.
+        { loops: [box(-half, half, -d, -d + t)], count: cut.layer - slabLayers, hiddenTop: true },
+        { loops: [box(-half, cut.x, -d, -d + t)], count: LYING.flangeLayers - cut.layer },
+      ],
+      tone,
+      at,
+      z: z + slabLayers,
+    },
+    { layers: shelfFin, tone, at, z: z + slabLayers, before: beforeShelf },
+  ];
 }
 
 function PrepareDrawing({ label, className }: DrawingProps) {
-  // The bracket set up on the build plate: the shelf propped on a block of support, layer height chosen.
-  const bedLayers = 6;
-  const { lower, shelf } = bracketBodies("graphite", bedLayers, false);
-  const supportFrom = bedLayers + FLANGE_LAYERS;
-  const supportLayers = (shelf.z ?? 0) - supportFrom - 1;
+  // Upright as designed (left, faded), the shelf hangs in mid-air and would need supports.
+  // Rotated 90° onto its back (right), every wall rises straight from the plate: no supports.
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const bed = 6;
+  const bedTop = bed * LAYER_HEIGHT;
+  const ghostAt: Point = [-360, 0];
+  const mainAt: Point = [340, 0];
+  const { halfDepth: d, thickness: t, cut } = LYING;
+  const half = BRACKET.width / 2;
+  const at3 = (x: number, y: number, z: number) => project([mainAt[0] + x, mainAt[1] + y], bedTop + z);
+
+  // Layer lines, drawn a little stronger on the tall face, every third layer (they are 0.2 mm each, far finer).
+  const faceY = -d + t;
+  const lines = Array.from({ length: Math.floor((LYING.flangeLayers - LYING.slabLayers) / 3) }, (_, k) => {
+    const z = (LYING.slabLayers + (k + 1) * 3) * LAYER_HEIGHT;
+    const right = z > cut.layer * LAYER_HEIGHT ? cut.x : half;
+    return pathOf([at3(-half, faceY, z), at3(right, faceY, z)]);
+  }).join("");
+  const faceLines = (
+    <path d={lines} fill="none" stroke="white" strokeOpacity="0.22" strokeWidth="1.6" />
+  );
 
   const bodies: Body[] = [
-    { layers: [{ loops: [roundedRect(820, 700, 20)], count: bedLayers }], tone: "light", smooth: true },
-    ...lower,
-    // Support material: lighter, with its layer lines showing, and a one-layer gap so it snaps off.
-    { layers: [{ loops: [roundedRect(320, 195, 4, 0, -72)], count: supportLayers }], tone: "light", z: supportFrom },
-    shelf,
+    { layers: [{ loops: [roundedRect(1240, 400, 20, -10, 0)], count: bed }], tone: "light", smooth: true },
+    ...uprightBracket(ghostAt, bed, 0.4),
+    ...lyingBracket(mainAt, bed, faceLines),
   ];
 
-  const top = ((shelf.z ?? 0) + SHELF_LAYERS) * LAYER_HEIGHT;
+  // The overhang on the faded part: the open space under the shelf, hatched.
+  const { shelf, flangeLayers, wallLayers, shelfLayers, depth, wall } = BRACKET;
+  const [gx, gy] = ghostAt;
+  const front = gy + shelf.centre[1] + shelf.depth / 2;
+  const back = gy - depth / 2 + wall;
+  const [leftX, rightX] = [gx - shelf.width / 2, gx + shelf.width / 2];
+  const [low, high] = [(bed + flangeLayers) * LAYER_HEIGHT, (bed + flangeLayers + wallLayers - shelfLayers) * LAYER_HEIGHT];
+  const overhang = [
+    pathOf([project([leftX, front], low), project([rightX, front], low), project([rightX, front], high), project([leftX, front], high)], true),
+    pathOf([project([rightX, front], low), project([rightX, back], low), project([rightX, back], high), project([rightX, front], high)], true),
+  ].join("");
+  const needsPoint = project([gx - 30, front], (low + high) / 2);
+  const needsTo: Point = [needsPoint[0] - 120, needsPoint[1] - 200];
 
-  // Orientation: the part's upright axis, with a turn arrow around it.
-  const axisAt = SHELF_CENTRE;
-  const axisTop = top + 230;
-  const turn = Array.from({ length: 23 }, (_, i) => {
-    const a = (0.2 + i * 0.075) * Math.PI;
-    return project([axisAt[0] + Math.cos(a) * 62, axisAt[1] + Math.sin(a) * 62], top + 150);
+  // The hole, running sideways through the upright shelf fin: drawn on its front face.
+  const hole = pathOf(
+    circle(BRACKET.holeRadius, 0, LYING.holeHeight, 32).map(([hx, hz]) => at3(hx, d, hz)),
+    true,
+  );
+
+  // The cut-away: its floor and its end face, with honeycomb infill showing inside the wall.
+  const top = LYING.flangeLayers * LAYER_HEIGHT;
+  const cutZ = cut.layer * LAYER_HEIGHT;
+  const cutFloor = pathOf([at3(cut.x, -d, cutZ), at3(half, -d, cutZ), at3(half, faceY, cutZ), at3(cut.x, faceY, cutZ)], true);
+  const cutFace = pathOf([at3(cut.x, -d, cutZ), at3(cut.x, faceY, cutZ), at3(cut.x, faceY, top), at3(cut.x, -d, top)], true);
+  const infillPoint = at3((cut.x + half) / 2, (-d + faceY) / 2, cutZ);
+  const infillTo: Point = [infillPoint[0] + 110, infillPoint[1] - 90];
+
+  // Layer-line callout, from the tall face below the cut-away.
+  const layerPoint = at3(half - 50, faceY, cutZ - 70);
+  const layerTo: Point = [layerPoint[0] + 150, layerPoint[1] + 40];
+
+  // Rotate 90°: a compact quarter-turn arrow between the two parts.
+  const ghostRight = project([gx + half, gy - depth / 2], high);
+  const mainLeft = at3(-half, d, LYING.shelfLayers * LAYER_HEIGHT);
+  const pivot: Point = [(ghostRight[0] + mainLeft[0]) / 2 + 10, Math.min(ghostRight[1], mainLeft[1]) - 10];
+  const radius = 80;
+  const turn = Array.from({ length: 19 }, (_, i) => {
+    const a = Math.PI * (1.12 + (i / 18) * 0.62);
+    return [pivot[0] + Math.cos(a) * radius, pivot[1] + Math.sin(a) * radius] as Point;
   });
 
-  // Supports callout, from the front of the support block.
-  const supportPoint = project([-90, 23], (supportFrom + supportLayers / 2) * LAYER_HEIGHT);
-  const supportTo: Point = [supportPoint[0] - 230, supportPoint[1] - 120];
-
-  // Layer-height callout, from the flange's right-hand side, where the layer lines show.
-  const layerPoint = project([310, 60], (bedLayers + FLANGE_LAYERS / 2) * LAYER_HEIGHT);
-  const layerTo: Point = [layerPoint[0] + 120, layerPoint[1] + 110];
+  // "No supports", just in front of the plate, under the rotated part.
+  const okAt = project([mainAt[0] - 40, mainAt[1] + 300]);
 
   return (
     <LayerScene
       bodies={bodies}
       bounds={[
-        project(axisAt, axisTop + 20),
-        [supportTo[0] - 230, supportTo[1] - 60],
-        [layerTo[0] + 200, layerTo[1] + 20],
+        [needsTo[0] - 330, needsTo[1] - 60],
+        [infillTo[0] + 260, infillTo[1] - 60],
+        [layerTo[0] + 320, layerTo[1] + 20],
+        [okAt[0] + 300, okAt[1] + 70],
+        [pivot[0], pivot[1] - radius - 80],
       ]}
       label={label}
       className={className}
     >
-      <path
-        d={pathOf([project(axisAt, top + 16), project(axisAt, axisTop)])}
-        fill="none"
-        stroke={INK}
-        strokeOpacity="0.45"
-        strokeWidth="1.5"
-        strokeDasharray="28 7 5 7"
-      />
-      <path d={pathOf(turn)} fill="none" stroke={ACCENT} strokeWidth="3" strokeLinecap="round" />
+      <defs>
+        <pattern id={`${uid}-hatch`} width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <path d="M0 0V18" stroke="#b4543e" strokeWidth="5" />
+        </pattern>
+        {/* Honeycomb cells, as seen through the cut. */}
+        <pattern id={`${uid}-cells`} width="17.3" height="30" patternUnits="userSpaceOnUse">
+          {[
+            [8.66, 5],
+            [0, 20],
+            [17.3, 20],
+          ].map(([cx, cy]) => (
+            <path
+              key={`${cx}-${cy}`}
+              d={pathOf(Array.from({ length: 6 }, (_, i) => {
+                const a = (i * Math.PI) / 3 + Math.PI / 6;
+                return [cx + Math.cos(a) * 7.4, cy + Math.sin(a) * 7.4] as Point;
+              }), true)}
+              fill="#1c1c1f"
+            />
+          ))}
+        </pattern>
+      </defs>
+
+      <g opacity="0.75">
+        <path d={overhang} fill={`url(#${uid}-hatch)`} />
+        <path d={overhang} fill="none" stroke="#b4543e" strokeWidth="2" strokeDasharray="8 6" />
+      </g>
+
+      <path d={hole} fill="#151517" stroke="black" strokeOpacity="0.4" strokeWidth="1.5" />
+      <g stroke="black" strokeOpacity="0.35" strokeWidth="1.2" strokeLinejoin="round">
+        <path d={cutFloor} fill="#77777c" />
+        <path d={cutFloor} fill={`url(#${uid}-cells)`} />
+        <path d={cutFace} fill="#5c5c61" />
+        <path d={cutFace} fill={`url(#${uid}-cells)`} />
+      </g>
+
+      <path d={pathOf(turn)} fill="none" stroke={ACCENT} strokeWidth="5" strokeLinecap="round" />
       <Arrow tip={turn[turn.length - 1]} towards={turn[turn.length - 4]} />
 
       <g fill="none" stroke={ACCENT} strokeWidth="3">
-        <path d={pathOf([supportPoint, supportTo, [supportTo[0] - 200, supportTo[1]]])} />
-        <path d={pathOf([layerPoint, layerTo, [layerTo[0] + 176, layerTo[1]]])} />
+        <path d={pathOf([needsPoint, needsTo, [needsTo[0] - 240, needsTo[1]]])} stroke="#b4543e" />
+        <path d={pathOf([infillPoint, infillTo, [infillTo[0] + 230, infillTo[1]]])} />
+        <path d={pathOf([layerPoint, layerTo, [layerTo[0] + 300, layerTo[1]]])} />
+        <path
+          d={pathOf([[okAt[0], okAt[1]], [okAt[0] + 12, okAt[1] + 13], [okAt[0] + 34, okAt[1] - 16]])}
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </g>
-      <Arrow tip={supportPoint} towards={supportTo} />
+      <Arrow tip={infillPoint} towards={infillTo} />
       <Arrow tip={layerPoint} towards={layerTo} />
       <g fill={INK} fontFamily={MONO} fontSize="40">
-        <text x={supportTo[0] - 200} y={supportTo[1] - 14}>
-          Supports
+        <text x={needsTo[0] - 240} y={needsTo[1] - 14}>
+          Needs supports
+        </text>
+        <text x={pivot[0]} y={pivot[1] - radius - 22} textAnchor="middle">
+          Rotate 90°
+        </text>
+        <text x={infillTo[0] + 6} y={infillTo[1] - 14}>
+          Infill 20%
         </text>
         <text x={layerTo[0] + 6} y={layerTo[1] - 14}>
-          0.2 mm
+          0.2 mm layers
+        </text>
+        <text x={okAt[0] + 50} y={okAt[1] + 12}>
+          No supports
         </text>
       </g>
     </LayerScene>
@@ -474,59 +646,243 @@ function PrintDrawing({ label, className }: DrawingProps) {
   );
 }
 
+// Step 05: the same small part twice, raw and finished. A half-dome on a short base ring, with a notch in the ring.
+type Vec3 = readonly [number, number, number];
+
+const DOME_FACING = Math.PI / 4; // the notch faces the viewer
+const NOTCH = { width: 44, depth: 30 };
+
+// A circle with a rectangular notch cut into it, facing the viewer.
+function notchedCircle(r: number): Loop {
+  const half = Math.asin(NOTCH.width / 2 / r);
+  const n = 96;
+  const arc = Array.from({ length: n + 1 }, (_, i): Point => {
+    const a = half + (i / n) * (Math.PI * 2 - 2 * half);
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  });
+  const inner = Math.cos(half) * r - NOTCH.depth;
+  return rotate([...arc, [inner, -NOTCH.width / 2], [inner, NOTCH.width / 2]], DOME_FACING);
+}
+
+// The base ring, then the dome as FDM builds it: one slice per layer, shrinking towards the top.
+function domeLayers(radius: number, ringLayers: number): Layer[] {
+  const levels = Math.round(radius / LAYER_HEIGHT);
+  return [
+    { loops: [notchedCircle(radius)], count: ringLayers, hiddenTop: true },
+    ...Array.from({ length: levels }, (_, k): Layer => {
+      const z = (k + 0.5) * LAYER_HEIGHT;
+      // No flat top face: the cap would show as a spot on a dome.
+      return { loops: [circle(Math.sqrt(radius * radius - z * z), 0, 0, 72)], count: 1, hiddenTop: true };
+    }),
+  ];
+}
+
+const project3 = ([x, y, z]: Vec3) => project([x, y], z);
+const add3 = (...vectors: Vec3[]): Vec3 =>
+  vectors.reduce<Vec3>((sum, v) => [sum[0] + v[0], sum[1] + v[1], sum[2] + v[2]], [0, 0, 0]);
+const scale3 = ([x, y, z]: Vec3, k: number): Vec3 => [x * k, y * k, z * k];
+const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+// Points straight at the viewer in this projection: a face is visible when its normal leans this way.
+const TOWARDS_VIEWER: Vec3 = [1, 1, 1];
+const LIGHT: Vec3 = [-0.35, 0.45, 0.82];
+
+// A box at any tilt, drawn as its visible faces, each shaded by how much it faces the light.
+function TiltedBox({ centre, axes, half, colour, fill }: {
+  centre: Vec3;
+  axes: readonly [Vec3, Vec3, Vec3];
+  half: readonly [number, number, number];
+  colour: readonly [number, number, number];
+  fill?: string;
+}) {
+  const faces = ([0, 1, 2] as const).flatMap((i) =>
+    ([1, -1] as const).flatMap((sign) => {
+      const normal = scale3(axes[i], sign);
+      if (dot3(normal, TOWARDS_VIEWER) <= 0) return [];
+      const [j, k] = [0, 1, 2].filter((other) => other !== i);
+      const corner = (a: number, b: number) =>
+        project3(add3(centre, scale3(normal, half[i]), scale3(axes[j], a * half[j]), scale3(axes[k], b * half[k])));
+      const light = 0.8 + 0.2 * dot3(normal, LIGHT);
+      const shade = `rgb(${colour.map((c) => Math.round(Math.min(255, c * light))).join(" ")})`;
+      return [{ d: pathOf([corner(1, 1), corner(1, -1), corner(-1, -1), corner(-1, 1)], true), shade, key: `${i}${sign}` }];
+    }),
+  );
+  return (
+    <g strokeLinejoin="round">
+      {faces.map(({ d, shade, key }) => (
+        <Fragment key={key}>
+          <path d={d} fill={shade} stroke={shade} strokeWidth="1" />
+          {fill && <path d={d} fill={fill} />}
+        </Fragment>
+      ))}
+    </g>
+  );
+}
+
 function FinishDrawing({ label, className }: DrawingProps) {
-  // The bracket from step 03 finished: supports removed, sanded smooth and painted,
-  // with the printed gear mounted on its shelf and the flange screwed down.
-  const { lower, shelf } = bracketBodies("blue", 0, true);
-  const shelfTop = (shelf.z ?? 0) + SHELF_LAYERS;
-  const gearLayers = 9;
+  // Printed → sanded → finished. Behind, the raw dome with its layer lines and a sanding block on it, the
+  // sanded patch already smooth; in front, the same dome sanded and painted.
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const raw = { at: [0, 0] as Point, radius: 170, ringLayers: 6 };
+  const done = { at: [-40, 470] as Point, radius: 140, ringLayers: 5 };
+  const rawBase = raw.ringLayers * LAYER_HEIGHT;
+  const rawCentre: Vec3 = [raw.at[0], raw.at[1], rawBase];
+  const onRaw = (azimuth: number, elevation: number, lift = 0): Vec3 => {
+    const r = raw.radius + lift;
+    return add3(rawCentre, [
+      Math.cos(elevation) * Math.cos(azimuth) * r,
+      Math.cos(elevation) * Math.sin(azimuth) * r,
+      Math.sin(elevation) * r,
+    ]);
+  };
 
-  const screws: Point[] = [
-    [-250, 160],
-    [250, 160],
+  // Layer lines on the raw part: the front half of each slice's edge, every other layer.
+  const front = (radius: number, z: number, skip?: readonly [number, number]) => {
+    const steps = 48;
+    const runs: Point[][] = [[]];
+    for (let i = 0; i <= steps; i++) {
+      const a = DOME_FACING - Math.PI / 2 + (i / steps) * Math.PI;
+      if (skip && a > skip[0] && a < skip[1]) {
+        if (runs.at(-1)!.length) runs.push([]);
+        continue;
+      }
+      runs.at(-1)!.push(project([raw.at[0] + Math.cos(a) * radius, raw.at[1] + Math.sin(a) * radius], z));
+    }
+    return runs.filter((run) => run.length > 1).map((run) => pathOf(run)).join("");
+  };
+  const notchHalf = Math.asin(NOTCH.width / 2 / raw.radius) + 0.02;
+  const ringLines = [2, 4].map((layer) =>
+    front(raw.radius, layer * LAYER_HEIGHT, [DOME_FACING - notchHalf, DOME_FACING + notchHalf]),
+  );
+  const domeLines = Array.from({ length: Math.floor(raw.radius / LAYER_HEIGHT / 2) }, (_, k) => {
+    const z = (k + 1) * 2 * LAYER_HEIGHT;
+    return front(Math.sqrt(Math.max(0, raw.radius ** 2 - (z - LAYER_HEIGHT / 2) ** 2)), rawBase + z);
+  });
+
+  // Where the block sits: front-left on the dome, a little below halfway up.
+  const azimuth = (Math.PI * 95) / 180;
+  const elevation = (Math.PI * 30) / 180;
+  const normal: Vec3 = [
+    Math.cos(elevation) * Math.cos(azimuth),
+    Math.cos(elevation) * Math.sin(azimuth),
+    Math.sin(elevation),
   ];
-
-  const bodies: Body[] = [
-    ...lower,
-    shelf,
-    ...screws.map(
-      (spot): Body => ({
-        layers: [
-          { loops: [circle(22, 0, 0, 24)], count: 2 },
-          { loops: [circle(22, 0, 0, 24), roundedRect(26, 6, 1)], count: 1 },
-        ],
-        tone: "graphite",
-        at: spot,
-        z: FLANGE_LAYERS,
-        smooth: true,
-      }),
-    ),
-    {
-      layers: [{ loops: [gearOutline(12, 104, 128), circle(28, 0, 0, 32)], count: gearLayers }],
-      tone: "light",
-      at: SHELF_CENTRE,
-      z: shelfTop,
-      smooth: true,
-    },
-    {
-      layers: [{ loops: [circle(28, 0, 0, 32)], count: 7 }],
-      tone: "graphite",
-      at: SHELF_CENTRE,
-      z: shelfTop + gearLayers,
-      smooth: true,
-    },
+  const along: Vec3 = [-Math.sin(azimuth), Math.cos(azimuth), 0];
+  const up: Vec3 = [
+    -Math.sin(elevation) * Math.cos(azimuth),
+    -Math.sin(elevation) * Math.sin(azimuth),
+    Math.cos(elevation),
   ];
+  const paper = 7;
+  const blockThickness = 38;
+  const axes = [along, up, normal] as const;
 
-  // A small four-point glint on the painted wall: finished and ready to use.
-  const glint = project([200, -170], (FLANGE_LAYERS + WALL_LAYERS * 0.62) * LAYER_HEIGHT);
+  // The sanded patch: lines faded out around and just below the block.
+  const sanded = project3(onRaw(azimuth, elevation - 0.12));
+
+  // Back and forth: two short arcs following the dome, above and below the block, pointing opposite ways.
+  const arc = (lat: number, from: number, to: number) =>
+    Array.from({ length: 16 }, (_, i) => project3(onRaw(azimuth + from + ((to - from) * i) / 15, lat, 16)));
+  const swing = 0.36;
+  const forth = arc(elevation + 0.42, -swing, swing);
+  const back = arc(elevation - 0.36, swing, -swing);
+
+  // Sanding dust on the floor just in front of the raw part, below the block.
+  const dust = (
+    [
+      [0.0, 196, 7],
+      [0.18, 214, 5],
+      [-0.16, 206, 6],
+      [0.1, 240, 4],
+      [-0.06, 230, 5],
+      [0.26, 192, 4],
+    ] as const
+  ).map(([da, r, size]) => {
+    const [x, y] = project([raw.at[0] + Math.cos(azimuth + da) * r, raw.at[1] + Math.sin(azimuth + da) * r]);
+    return { x, y, size };
+  });
+
+  // The finished part's soft top highlight and its sparkle, upper right.
+  const doneTop = project(done.at, done.ringLayers * LAYER_HEIGHT + done.radius * 0.78);
+  // Upper right of the finished dome, in screen terms: its outline is radius × 1.22 wide on screen.
+  const doneFloor = project(done.at);
+  const glint: Point = [
+    doneFloor[0] + done.radius * 1.22 * 0.62,
+    doneFloor[1] - done.ringLayers * LAYER_HEIGHT - done.radius * 0.78,
+  ];
   const star = (size: number) =>
     `M${glint[0]} ${glint[1] - size}Q${glint[0]} ${glint[1]} ${glint[0] + size * 0.6} ${glint[1]}` +
     `Q${glint[0]} ${glint[1]} ${glint[0]} ${glint[1] + size}Q${glint[0]} ${glint[1]} ${glint[0] - size * 0.6} ${glint[1]}` +
     `Q${glint[0]} ${glint[1]} ${glint[0]} ${glint[1] - size}Z`;
 
+  const sanding = (
+    <>
+      <g mask={`url(#${uid}-sanded)`} fill="none" stroke="black" strokeOpacity="0.16" strokeWidth="1.6">
+        <path d={[...ringLines, ...domeLines].join("")} />
+      </g>
+      <ellipse cx={sanded[0]} cy={sanded[1]} rx="78" ry="62" fill="white" opacity="0.35" filter={`url(#${uid}-blur)`} />
+      <TiltedBox
+        centre={onRaw(azimuth, elevation, paper / 2)}
+        axes={axes}
+        half={[54, 31, paper / 2]}
+        colour={[0xd9, 0xd1, 0xc3]}
+        fill={`url(#${uid}-grit)`}
+      />
+      <TiltedBox
+        centre={onRaw(azimuth, elevation, paper + blockThickness / 2)}
+        axes={axes}
+        half={[50, 27, blockThickness / 2]}
+        colour={[0xf6, 0xf6, 0xf7]}
+      />
+      <g fill="none" stroke={ACCENT} strokeWidth="3" strokeLinecap="round">
+        <path d={pathOf(forth)} />
+        <path d={pathOf(back)} />
+      </g>
+      <Arrow tip={forth[forth.length - 1]} towards={forth[forth.length - 4]} />
+      <Arrow tip={back[back.length - 1]} towards={back[back.length - 4]} />
+      <g fill="#ece8df">
+        {dust.map(({ x, y, size }) => (
+          <ellipse key={`${x}-${y}`} cx={x} cy={y} rx={size} ry={size * 0.6} />
+        ))}
+      </g>
+    </>
+  );
+
   return (
-    <LayerScene bodies={bodies} label={label} className={className}>
-      <path d={star(34)} fill="white" />
+    <LayerScene
+      bodies={[
+        { layers: domeLayers(raw.radius, raw.ringLayers), tone: "light", at: raw.at, smooth: true, shadeBands: 48 },
+        {
+          layers: domeLayers(done.radius, done.ringLayers),
+          tone: "blue",
+          at: done.at,
+          smooth: true,
+          shadeBands: 48,
+          before: sanding,
+        },
+      ]}
+      bounds={[project3(onRaw(azimuth, elevation + 0.5, 40)), [glint[0] + 40, glint[1] - 40]]}
+      label={label}
+      className={className}
+    >
+      <defs>
+        <filter id={`${uid}-blur`} x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="14" />
+        </filter>
+        <mask id={`${uid}-sanded`} maskUnits="userSpaceOnUse" x="-2000" y="-2000" width="4000" height="4000">
+          <rect x="-2000" y="-2000" width="4000" height="4000" fill="white" />
+          <ellipse cx={sanded[0]} cy={sanded[1]} rx="80" ry="66" fill="black" filter={`url(#${uid}-blur)`} />
+        </mask>
+        <pattern id={`${uid}-grit`} width="7" height="7" patternUnits="userSpaceOnUse">
+          <circle cx="1.5" cy="1.5" r="0.9" fill="#8f8677" />
+          <circle cx="5" cy="4.5" r="0.7" fill="#a59c8c" />
+        </pattern>
+        <radialGradient id={`${uid}-sheen`}>
+          <stop offset="0" stopColor="white" stopOpacity="0.55" />
+          <stop offset="1" stopColor="white" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <ellipse cx={doneTop[0] - 34} cy={doneTop[1] + 10} rx="120" ry="84" fill={`url(#${uid}-sheen)`} />
+      <path d={star(30)} fill="white" />
     </LayerScene>
   );
 }

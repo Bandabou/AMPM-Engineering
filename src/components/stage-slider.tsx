@@ -91,7 +91,7 @@ export function StageSlider({ stages, label }: { stages: Stage[]; label: string 
         <div
           aria-live={running ? "off" : "polite"}
           aria-atomic="true"
-          className="relative mx-auto aspect-[5/4] w-full max-w-[520px]"
+          className="relative mx-auto aspect-[5/4] w-full max-w-[460px]"
         >
           <AnimatePresence initial={false} custom={direction}>
             <motion.div
@@ -113,7 +113,7 @@ export function StageSlider({ stages, label }: { stages: Stage[]; label: string 
         </div>
 
         {/* Title and one-liner swap with a soft fade. Fixed height, so the controls never jump. */}
-        <div className="mt-6 min-h-[124px] border-t border-ink/10 pt-5 sm:min-h-[100px]">
+        <div className="mt-6 min-h-[132px] border-t border-ink/10 pt-5 sm:min-h-[106px]">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={stage.id}
@@ -122,13 +122,13 @@ export function StageSlider({ stages, label }: { stages: Stage[]; label: string 
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.2, ease: EASE }}
             >
-              <p className="font-mono text-[13px] tracking-[0.08em] uppercase tabular-nums">
+              <p className="font-mono text-[14px] tracking-[0.08em] uppercase tabular-nums">
                 <span className="text-ink/45">
                   {String(index + 1).padStart(2, "0")} / {String(stages.length).padStart(2, "0")}
                 </span>
                 <span className="ml-3">{stage.label}</span>
               </p>
-              <p className="mt-2 max-w-[46ch] text-[16px] leading-snug text-pretty text-ink/70">{stage.summary}</p>
+              <p className="mt-2 max-w-[46ch] text-[17px] leading-snug text-pretty text-ink/70">{stage.summary}</p>
             </motion.div>
           </AnimatePresence>
         </div>

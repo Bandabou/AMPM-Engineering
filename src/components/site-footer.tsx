@@ -3,7 +3,6 @@ import Link from "next/link";
 import { ArrowUp } from "lucide-react";
 import { brandName, navLinks, processStages, quoteCta } from "@/content/home";
 import { contact } from "@/content/contact";
-import { quote } from "@/content/quote";
 import { ArrowSwap, RollText } from "./button-motion";
 import { CopyEmail } from "./copy-email";
 import { CurrentYear } from "./current-year";
@@ -30,7 +29,10 @@ export function SiteFooter() {
 
         <div className="grid gap-14 lg:grid-cols-12 lg:gap-8">
           <div className="lg:col-span-6">
-            <h2 className="type-statement max-w-[22ch] text-balance">{quote.intro}</h2>
+            {/* Footer-only wording, without the "within one working day" promise (the quote page keeps it). */}
+            <h2 className="type-statement max-w-[22ch] text-balance">
+              Tell us what you need, and our engineers will get back to you.
+            </h2>
             <Link
               href={quoteCta.href}
               className="group mt-8 inline-flex items-center gap-1 transition-[scale] duration-500 ease-brand active:scale-[0.98] md:mt-10"

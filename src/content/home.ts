@@ -31,7 +31,7 @@ export const processStages: { id: HeroDrawingName; label: string; summary: strin
     id: "consult",
     label: "Analyse & consult",
     summary: "We review your idea or file and advise on the best approach.",
-    alt: "A sketch of a part on a sheet, under a magnifying glass, next to a ticked checklist",
+    alt: "A sketch of a 20-tooth gear on a sheet, under a magnifying glass, next to a ticked checklist",
   },
   {
     id: "design",
@@ -43,7 +43,7 @@ export const processStages: { id: HeroDrawingName; label: string; summary: strin
     id: "prepare",
     label: "Print preparation",
     summary: "We optimise orientation, supports and settings for the best result.",
-    alt: "A bracket on the build plate, its overhanging shelf held up by support material, with a turn arrow for orientation and a layer-height label",
+    alt: "A bracket standing upright would need support material under its shelf, so it is rotated 90° onto its back, where it prints without supports, with 0.2 mm layers and 20% honeycomb infill.",
   },
   {
     id: "print",
@@ -55,7 +55,7 @@ export const processStages: { id: HeroDrawingName; label: string; summary: strin
     id: "finish",
     label: "Post-processing & assembly",
     summary: "Sanding, painting and assembly, delivered ready to use.",
-    alt: "The bracket sanded and painted blue, supports removed, with the gear mounted on its shelf and the base screwed down",
+    alt: "A raw 3D-printed dome with visible layer lines being sanded smooth with a sanding block, next to the same dome finished: smooth and painted blue.",
   },
 ];
 
